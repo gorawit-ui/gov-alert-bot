@@ -36,13 +36,13 @@ TEA_STANDALONE = re.compile(r"(?<![ก-๙])ชา(?![ก-๙])")
 KEYWORDS = [
     "ชาจากพืช", "ชาเขียว", "ชาผง", "ใบชา", "น้ำชา", "มัทฉะ", "matcha", "เครื่องดื่ม",
     "นมปรุงแต่ง", "นมโค", "นม ", "ฉลาก", "อาหารจัดรวม", "โฆษณา", "วัตถุเจือปน",
-    "น้ำตาล", "ผลิตภัณฑ์เสริมอาหาร", "อาหารเสริม", "สารปนเปื้อน", "สารพิษ", "ตกค้าง",
+    "น้ำตาล", "ผลิตภัณฑ์เสริมอาหาร", "อาหารเสริม", "สารปนเปื้อน", "สารพิษ", "ตกค้าง", "ปนเปื้อน", "โลหะหนัก", "สารหนู", "โพรไบโอติก",
     "GMP", "GHP", "ภาชนะบรรจุ", "นำเข้า", "เลขสารบบ", "สถานที่ผลิตอาหาร",
     "รับฟังความคิดเห็น", "รับฟังความเห็น", "อบรมผู้ประกอบการ", "มาตรฐานอาหาร",
 ]
 EXCLUDE = ["รับสมัครงาน", "จัดซื้อ", "จัดจ้าง", "เครื่องสำอาง", "เครื่องมือแพทย์",
            "กัญชา", "กระท่อม", "แอลกอฮอล์", "สุรา"]
-SOFT = ["ร่าง", "รับฟังความคิดเห็น", "รับฟังความเห็น", "อบรม", "สัมมนา", "ประชุม", "เสวนา"]
+SOFT = ["ขอเชิญ", "ข้อคิดเห็น", "แสดงความคิดเห็น", "ร่าง", "รับฟังความคิดเห็น", "รับฟังความเห็น", "อบรม", "สัมมนา", "ประชุม", "เสวนา"]
 HARD = ["ประกาศ", "กฎหมาย", "มีผลบังคับ", "ฉบับที่", "พ.ร.บ.", "ข้อกำหนด", "ระเบียบ"]
 
 THAI_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
@@ -93,6 +93,20 @@ def fetch(url, tries=3):
     return None, last
 
 
+def split_title_date(t):
+    """เว็บ อย. ใส่วันที่ไว้ในชื่อ เช่น 'NEW 25 พ.ย. 69 เรื่อง...' หรือ '... 23 มิ.ย. 2566 ดูเนื้อหา →'"""
+    t = t.replace("\u200b", "").strip()
+    t = re.sub(r"^NEW\s+", "", t)
+    t = re.sub(r"\s*ดูเนื้อหา\s*[→>]*\s*$", "", t).strip()
+    m = DATE_RE.match(t)
+    if m:
+        return t[m.end():].strip(), m.group(1)
+    ms = list(DATE_RE.finditer(t))
+    if ms and ms[-1].end() == len(t):
+        return t[:ms[-1].start()].strip(), ms[-1].group(1)
+    return t, ""
+
+
 def parse_items(page_html):
     items, seen = [], set()
     for m in LINK_RE.finditer(page_html):
@@ -115,6 +129,7 @@ def parse_items(page_html):
             continue
         before = strip_tags(page_html[max(0, m.start() - 400):m.start()])
         after = strip_tags(page_html[m.end():m.end() + 400])
+        title, title_date = split_title_date(title)
         da, db = DATE_RE.search(after), list(DATE_RE.finditer(before))
         # เลือกวันที่ที่อยู่ใกล้ลิงก์ที่สุด (ก่อนหรือหลังชื่อเรื่อง)
         cands = []
@@ -122,7 +137,7 @@ def parse_items(page_html):
             cands.append((da.start(), da.group(1)))
         if db:
             cands.append((len(before) - db[-1].end(), db[-1].group(1)))
-        date_text = min(cands)[1] if cands else ""
+        date_text = title_date or (min(cands)[1] if cands else "")
         seen.add(url)
         items.append({"url": url, "title": title[:300], "date": date_text})
         if len(items) >= MAX_LINKS_PER_PAGE:
@@ -209,6 +224,11 @@ def main():
             it["section"] = section
         all_items.extend(items)
         summary.append(f"- ✅ {section}: ดึงได้ {len(items)} รายการ (html {len(body)} bytes)")
+        if mode == "probe" and not items:
+            for am in list(LINK_RE.finditer(body))[:40]:
+                hm = HREF_RE.search(am.group(1))
+                if hm:
+                    summary.append(f"    · a: {hm.group(1)[:90]} | {strip_tags(am.group(2))[:50]}")
         if mode == "probe":
             for it in items[:6]:
                 summary.append(f"    - {it['date'] or '(ไม่พบวันที่)'} | {classify(it['title']) or '–'} | {it['title'][:80]} | {it['url']}")
