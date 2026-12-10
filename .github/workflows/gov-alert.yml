@@ -1,0 +1,42 @@
+name: gov-alert
+
+on:
+  schedule:
+    - cron: "45 1 * * 1-5"   # 08:45 น. (เวลาไทย) จันทร์–ศุกร์; GitHub ใช้เวลา UTC และอาจเริ่มช้าได้ไม่กี่นาที
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe = ทดสอบเข้าเว็บ อย. (ไม่ส่ง Slack ไม่บันทึก state) / live = ทำงานจริง"
+        type: choice
+        default: probe
+        options: [probe, live]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gov-alert
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODE: ${{ github.event.inputs.mode || 'live' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run bot
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python bot.py
+      - name: Save state
+        if: ${{ env.MODE == 'live' }}
+        run: |
+          git config user.name "gov-alert-bot"
+          git config user.email "gov-alert-bot@users.noreply.github.com"
+          git add state/seen.json
+          git diff --cached --quiet || (git commit -m "update seen state" && git push)
