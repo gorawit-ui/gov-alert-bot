@@ -116,7 +116,13 @@ def parse_items(page_html):
         before = strip_tags(page_html[max(0, m.start() - 400):m.start()])
         after = strip_tags(page_html[m.end():m.end() + 400])
         da, db = DATE_RE.search(after), list(DATE_RE.finditer(before))
-        date_text = da.group(1) if da else (db[-1].group(1) if db else "")
+        # เลือกวันที่ที่อยู่ใกล้ลิงก์ที่สุด (ก่อนหรือหลังชื่อเรื่อง)
+        cands = []
+        if da:
+            cands.append((da.start(), da.group(1)))
+        if db:
+            cands.append((len(before) - db[-1].end(), db[-1].group(1)))
+        date_text = min(cands)[1] if cands else ""
         seen.add(url)
         items.append({"url": url, "title": title[:300], "date": date_text})
         if len(items) >= MAX_LINKS_PER_PAGE:
